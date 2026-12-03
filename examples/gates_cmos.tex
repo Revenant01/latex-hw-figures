@@ -1,0 +1,50 @@
+% Left: full adder at gate level. Textbook style: vertical input rails on the
+% left, every gate input taps a rail with a junction dot; crossings without a
+% dot are NOT connected. Gates placed by their pin anchors (anchor=in 1 / out)
+% so wires stay perfectly horizontal.
+%   s = a ^ b ^ cin        cout = a&b | cin&(a^b)
+% Right: static CMOS NAND2 - parallel pMOS pull-up, series nMOS pull-down.
+\begin{tikzpicture}[hw gates]
+  \ctikzset{logic ports/scale=0.8}
+  % ---- input rails ----------------------------------------------------------
+  \foreach \n/\x in {a/0.3, b/0.7, c_{in}/1.1}
+    \draw (\x,1.9) node[above]{$\n$} -- (\x,-3.2);
+  % ---- gates (placed by pin anchors) -----------------------------------------
+  \node[xor port, anchor=in 1] (x1) at (2.4, 0.25)  {};
+  \node[and port, anchor=in 1] (a2) at (2.4,-2.35)  {};
+  \node[xor port, anchor=in 1] (x2) at (4.6, 1.45)  {};
+  \node[and port, anchor=in 1] (a1) at (4.6,-0.9)   {};
+  \node[or port,  anchor=in 1] (o1) at (a1.out -| 6.6,0) {};
+  % ---- rail taps --------------------------------------------------------------
+  \draw (0.3,0 |- x1.in 1) node[circ]{} -- (x1.in 1);
+  \draw (0.7,0 |- x1.in 2) node[circ]{} -- (x1.in 2);
+  \draw (0.3,0 |- a2.in 1) node[circ]{} -- (a2.in 1);
+  \draw (0.7,0 |- a2.in 2) node[circ]{} -- (a2.in 2);
+  \draw (1.1,0 |- x2.in 1) node[circ]{} -- (x2.in 1);
+  \draw (1.1,0 |- a1.in 2) node[circ]{} -- (a1.in 2);
+  % ---- internal nets ----------------------------------------------------------
+  \draw (x1.out) -- (4.1,0 |- x1.out) coordinate(t) |- (x2.in 2);
+  \draw (t) node[circ]{} |- (a1.in 1);
+  \draw (a1.out) -- (o1.in 1);
+  \draw (a2.out) -| ($(o1.in 2)+(-0.35,0)$) -- (o1.in 2);
+  \draw (x2.out) -- (8.6,0 |- x2.out) node[right]{$s$};
+  \draw (o1.out) -- (8.6,0 |- o1.out) node[right]{$c_{out}$};
+
+  % ---- CMOS NAND2 -------------------------------------------------------------
+  \begin{scope}[xshift=11.3cm, yshift=-1.6cm]
+    \node[nmos] (n1) at (0,0) {};
+    \node[nmos, anchor=D] (n2) at (n1.S) {};
+    \draw (n2.S) node[ground]{};
+    \draw (n1.D) -- ++(0,0.45) coordinate(y);
+    \node[pmos, anchor=D] (p1) at ($(y)+(-0.75,0.45)$) {};
+    \node[pmos, anchor=D, xscale=-1] (p2) at ($(y)+(0.75,0.45)$) {};
+    \draw (p1.D) |- (y) -| (p2.D);
+    \draw (p1.S) |- ($(y)+(0,2.15)$) coordinate(vdd) -| (p2.S);
+    \draw (vdd) node[vcc]{$V_{DD}$};
+    \draw (y) node[circ]{} -- ++(1.7,0) node[right]{$y=\overline{a\,b}$};
+    \draw (p1.G) -- ++(-0.35,0) node[left]{$a$};
+    \draw (p2.G) -- ++(0.35,0)  node[right]{$b$};
+    \draw (n1.G) -- ++(-0.35,0) node[left]{$a$};
+    \draw (n2.G) -- ++(-0.35,0) node[left]{$b$};
+  \end{scope}
+\end{tikzpicture}

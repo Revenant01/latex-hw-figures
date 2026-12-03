@@ -1,0 +1,20 @@
+% Moore FSM: detect the sequence 101 on input a (overlapping).
+% Harris & Harris conventions: state name over output, reset arrow into S0,
+% transition labels are input conditions only (Moore).
+\begin{tikzpicture}[hw fsm]
+  \node[hw moore]                (s0)               {S0 \nodepart{lower} $y{=}0$};
+  \node[hw moore, right=of s0]   (s1)               {S1 \nodepart{lower} $y{=}0$};
+  \node[hw moore, right=of s1]   (s2)               {S2 \nodepart{lower} $y{=}0$};
+  \node[hw moore, right=of s2]   (s3)               {S3 \nodepart{lower} $y{=}1$};
+
+  \draw[hw reset] ($(s0.west)+(-0.9,0)$) node[hw cond, left]{reset} -- (s0);
+
+  \draw[hw trans] (s0) to[loop above]  node[hw cond, above]{$\overline{a}$} (s0);
+  \draw[hw trans] (s0) to              node[hw cond, above]{$a$}           (s1);
+  \draw[hw trans] (s1) to[loop above]  node[hw cond, above]{$a$}           (s1);
+  \draw[hw trans] (s1) to              node[hw cond, above]{$\overline{a}$}(s2);
+  \draw[hw trans] (s2) to              node[hw cond, above]{$a$}           (s3);
+  \draw[hw trans] (s2) to[bend left=40] node[hw cond, below]{$\overline{a}$}(s0);
+  \draw[hw trans] (s3) to[bend right=35] node[hw cond, above]{$a$}         (s1);
+  \draw[hw trans] (s3) to[bend left=50] node[hw cond, below]{$\overline{a}$}(s2);
+\end{tikzpicture}

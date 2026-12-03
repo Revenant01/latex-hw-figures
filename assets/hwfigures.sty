@@ -1,0 +1,525 @@
+%% hwfigures.sty -- hardware figures for LaTeX reports and theses
+%% RTL schematics, block/SoC diagrams, FSMs, timing waveforms, gate/CMOS level.
+%%
+%% Usage:   \usepackage{hwfigures}          % textbook / IEEE look (default)
+%%          \usepackage[tool]{hwfigures}    % Vivado / Questa inspired look (print-safe)
+%%          \hwfsetmode{tool} / \hwfsetmode{textbook}   % switch mid-document
+%%
+%% Builds only on packages shipped by every TeX Live / MiKTeX / Overleaf:
+%% tikz, circuitikz, tikz-timing, xcolor. Load circuitikz yourself BEFORE this
+%% package if you need its options (e.g. \usepackage[european]{circuitikz}).
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{hwfigures}[2026/11/30 v1.0 Hardware figures for LaTeX]
+
+\newif\ifhwf@tool \hwf@toolfalse
+\DeclareOption{tool}{\hwf@tooltrue}
+\DeclareOption{textbook}{\hwf@toolfalse}
+\ProcessOptions\relax
+
+\RequirePackage{xcolor}
+\RequirePackage{tikz}
+\@ifpackageloaded{circuitikz}{}{\RequirePackage{circuitikz}}
+\RequirePackage{tikz-timing}
+\usetikzlibrary{calc,positioning,fit,backgrounds,arrows.meta,
+  shapes.geometric,shapes.symbols,shapes.multipart,automata,
+  patterns,decorations.pathreplacing,decorations.markings}
+
+%% ------------------------------------------------------------------
+%% Dimensions (shared by both modes)
+%% ------------------------------------------------------------------
+\def\hwf@wirew{0.6pt}
+\def\hwf@busw{1.3pt}
+\def\hwf@cellw{0.8pt}
+\def\hwf@stub{0pt}        % pin stub length (tool mode: short Vivado-like stubs)
+\def\hwf@muxd{0.22cm}     % mux slant
+
+%% ------------------------------------------------------------------
+%% Colour palettes
+%% ------------------------------------------------------------------
+\def\hwf@textbookcolors{%
+  \definecolor{hwline}{gray}{0}%
+  \definecolor{hwfill}{gray}{1}%
+  \definecolor{hwnet}{gray}{0}%
+  \definecolor{hwbusc}{gray}{0}%
+  \definecolor{hwclk}{gray}{0}%
+  \definecolor{hwtext}{gray}{0}%
+  \definecolor{hwaccent}{gray}{0}%
+  \definecolor{hwaccentfill}{gray}{0.85}%
+  \definecolor{hwpin}{gray}{0}%
+  \definecolor{hwwave}{gray}{0}%
+  \definecolor{hwwavebus}{gray}{0}%
+  \definecolor{hwwavebusfill}{gray}{1}%
+  \definecolor{hwwaveX}{gray}{0}%
+  \definecolor{hwwaveXfill}{gray}{0.80}%
+  \definecolor{hwwaveZ}{gray}{0.35}%
+  \definecolor{hwcursor}{gray}{0.25}%
+  \definecolor{hwdomA}{gray}{1}\definecolor{hwdomB}{gray}{1}%
+  \definecolor{hwdomC}{gray}{1}\definecolor{hwdomD}{gray}{1}%
+  \definecolor{hwdomline}{gray}{0.35}%
+  \def\hwffont{\normalfont\small}%
+  \def\hwfsmall{\normalfont\footnotesize}%
+  \def\hwftiny{\normalfont\scriptsize}%
+  \def\hwfsigfont{\normalfont\small}%
+  \def\hwf@stub{0pt}%
+  \def\hwf@showpinnames{0}%
+}
+\def\hwf@toolcolors{% Vivado schematic / Questa wave inspired, on white paper
+  \definecolor{hwline}{RGB}{0,0,153}%
+  \definecolor{hwfill}{RGB}{236,243,255}%
+  \definecolor{hwnet}{RGB}{0,128,0}%
+  \definecolor{hwbusc}{RGB}{0,128,0}%
+  \definecolor{hwclk}{RGB}{0,128,0}%
+  \definecolor{hwtext}{gray}{0}%
+  \definecolor{hwaccent}{RGB}{210,0,0}%
+  \definecolor{hwaccentfill}{RGB}{255,228,228}%
+  \definecolor{hwpin}{RGB}{0,0,153}%
+  \definecolor{hwwave}{RGB}{0,140,0}%
+  \definecolor{hwwavebus}{RGB}{150,110,0}%
+  \definecolor{hwwavebusfill}{RGB}{255,250,210}%
+  \definecolor{hwwaveX}{RGB}{210,0,0}%
+  \definecolor{hwwaveXfill}{RGB}{255,215,215}%
+  \definecolor{hwwaveZ}{RGB}{0,60,220}%
+  \definecolor{hwcursor}{RGB}{230,120,0}%
+  \definecolor{hwdomA}{RGB}{225,236,255}\definecolor{hwdomB}{RGB}{255,236,214}%
+  \definecolor{hwdomC}{RGB}{224,245,224}\definecolor{hwdomD}{RGB}{240,228,250}%
+  \definecolor{hwdomline}{RGB}{90,90,90}%
+  \def\hwffont{\sffamily\small}%
+  \def\hwfsmall{\sffamily\footnotesize}%
+  \def\hwftiny{\sffamily\scriptsize}%
+  \def\hwfsigfont{\ttfamily\small}%
+  \def\hwf@stub{0.18cm}%
+  \def\hwf@showpinnames{1}%
+}
+\newcommand\hwfsetmode[1]{%
+  \def\hwf@arg{#1}\def\hwf@tooltxt{tool}%
+  \ifx\hwf@arg\hwf@tooltxt \hwf@tooltrue\hwf@toolcolors
+  \else \hwf@toolfalse\hwf@textbookcolors \fi}
+\ifhwf@tool \hwf@toolcolors \else \hwf@textbookcolors \fi
+
+%% \hwftoolonly{...}: text that only appears in tool mode (e.g. Vivado cell
+%% type names RTL_ADD under a cell). \hwftextbookonly{...}: the reverse.
+\newcommand\hwftoolonly[1]{\ifhwf@tool #1\fi}
+\newcommand\hwftextbookonly[1]{\ifhwf@tool\else #1\fi}
+
+%% ------------------------------------------------------------------
+%% Wires, buses, junctions, bus-width slashes
+%% ------------------------------------------------------------------
+\tikzset{
+  hw/.style={font=\hwffont, line cap=round, line join=round,
+             >={Latex[length=4pt,width=3.5pt]}},
+  hw wire/.style={draw=hwnet, line width=\hwf@wirew},
+  hw bus/.style={draw=hwbusc, line width=\hwf@busw},
+  hw clk/.style={draw=hwclk, line width=\hwf@wirew},
+  hw ctrl/.style={draw=hwnet, line width=\hwf@wirew, dash pattern=on 2.5pt off 1.5pt},
+  hw highlight/.style={draw=hwaccent, line width=1.8pt},
+  hw dot/.style={circle, fill=hwnet, draw=none, inner sep=0pt, minimum size=3.4pt},
+  hw open/.style={circle, fill=white, draw=hwnet, line width=\hwf@wirew,
+                  inner sep=0pt, minimum size=4pt},
+  % bus width slash:  \draw[hw bus] (a) -- node[hw width=8]{} (b);
+  hw width/.style={shape=coordinate,
+    append after command={\pgfextra{%
+      \draw[draw=hwbusc, line width=\hwf@wirew]
+        ($(\tikzlastnode)+(-0.07,-0.13)$) -- ($(\tikzlastnode)+(0.07,0.13)$);
+      \node[font=\hwftiny, text=hwtext, inner sep=1pt, anchor=south west]
+        at ($(\tikzlastnode)+(0.05,0.06)$) {#1};}}},
+  % same slash, number below/right instead of above/right: use when the space
+  % above the wire holds an instance name or another label
+  hw width below/.style={shape=coordinate,
+    append after command={\pgfextra{%
+      \draw[draw=hwbusc, line width=\hwf@wirew]
+        ($(\tikzlastnode)+(-0.07,-0.13)$) -- ($(\tikzlastnode)+(0.07,0.13)$);
+      \node[font=\hwftiny, text=hwtext, inner sep=1pt, anchor=north west]
+        at ($(\tikzlastnode)+(0.05,-0.06)$) {#1};}}},
+  % net label sitting on a wire end (Vivado shows net names on nets)
+  hw net label/.style={font=\hwftiny, text=hwtext, inner sep=1.5pt},
+  hw signal/.style={font=\hwfsmall, text=hwtext, inner sep=2pt},
+}
+
+%% ------------------------------------------------------------------
+%% Top-level ports
+%% ------------------------------------------------------------------
+\tikzset{
+  hw in/.code={\ifhwf@tool
+      \pgfkeysalso{shape=signal, signal to=east, signal from=west, draw=hwline,
+        fill=white, line width=\hwf@cellw, font=\hwfsmall, inner sep=2pt,
+        minimum height=0.42cm}%
+    \else
+      \pgfkeysalso{font=\hwfsmall, inner sep=2pt}%
+    \fi},
+  hw out/.code={\ifhwf@tool
+      \pgfkeysalso{shape=signal, signal to=east, signal from=nowhere, draw=hwline,
+        fill=white, line width=\hwf@cellw, font=\hwfsmall, inner sep=2pt,
+        minimum height=0.42cm}%
+    \else
+      \pgfkeysalso{font=\hwfsmall, inner sep=2pt}%
+    \fi},
+}
+
+%% ------------------------------------------------------------------
+%% Generic cell (box) and pin helper
+%% ------------------------------------------------------------------
+\tikzset{
+  hw cell/.style={draw=hwline, fill=hwfill, line width=\hwf@cellw,
+    rectangle, minimum width=1.0cm, minimum height=1.0cm, inner sep=2pt,
+    align=center, font=\hwffont, text=hwtext},
+  % operator cell (adder, comparator, multiplier ...): pins -a -b -y -ci -co
+  hw op/.style={hw cell, minimum width=0.8cm, minimum height=1.1cm,
+    append after command={\pgfextra{\hwf@opdecor{\tikzlastnode}}}},
+  % Vivado-style instance name above / cell type below:
+  hw inst/.style={label={[font=\hwftiny, text=hwtext, inner sep=1pt]above:#1}},
+  hw type/.style={label={[font=\hwftiny, text=hwtext!70, inner sep=1pt]below:#1}},
+}
+\def\hwf@opdecor#1{%
+  \coordinate (#1-a)  at ($(#1.north west)!0.28!(#1.south west)$);
+  \coordinate (#1-b)  at ($(#1.north west)!0.72!(#1.south west)$);
+  \coordinate (#1-y)  at (#1.east);
+  \coordinate (#1-ci) at (#1.north);
+  \coordinate (#1-co) at (#1.south);
+}
+
+%% \hwfpins[options]{node}{side}{name/label, name/label, ...}
+%% Creates coordinates (node-name) evenly along side (west/east/north/south)
+%% and writes the label just inside the box. In tool mode adds Vivado-like
+%% pin stubs; the coordinate is then at the stub end.
+%% Use a name without brackets; put the pretty text in the label:
+%%   \hwfpins{u1}{west}{clk/clk, rst/rst, din/din[7:0]}
+\newcommand\hwfpins[4][]{%
+  \foreach \hwf@p [count=\hwf@c] in {#4}{\xdef\hwf@npins{\hwf@c}}%
+  \foreach \hwf@n/\hwf@l [count=\hwf@i] in {#4}{%
+    \pgfmathsetmacro\hwf@frac{(\hwf@i-0.5)/\hwf@npins}%
+    \hwf@placepin{#2}{#3}{\hwf@n}{\hwf@l}{#1}%
+  }%
+}
+\def\hwf@placepin#1#2#3#4#5{%
+  \def\hwf@side{#2}%
+  \def\hwf@w{west}\def\hwf@e{east}\def\hwf@nn{north}\def\hwf@s{south}%
+  \ifx\hwf@side\hwf@w
+    \coordinate (#1-#3@b) at ($(#1.north west)!\hwf@frac!(#1.south west)$);
+    \coordinate (#1-#3) at ($(#1-#3@b)+(-\hwf@stub,0)$);
+    \node[font=\hwftiny, text=hwtext, anchor=west, inner sep=1.5pt, #5] at (#1-#3@b) {#4};
+  \fi
+  \ifx\hwf@side\hwf@e
+    \coordinate (#1-#3@b) at ($(#1.north east)!\hwf@frac!(#1.south east)$);
+    \coordinate (#1-#3) at ($(#1-#3@b)+(\hwf@stub,0)$);
+    \node[font=\hwftiny, text=hwtext, anchor=east, inner sep=1.5pt, #5] at (#1-#3@b) {#4};
+  \fi
+  \ifx\hwf@side\hwf@nn
+    \coordinate (#1-#3@b) at ($(#1.north west)!\hwf@frac!(#1.north east)$);
+    \coordinate (#1-#3) at ($(#1-#3@b)+(0,\hwf@stub)$);
+    \node[font=\hwftiny, text=hwtext, anchor=north, inner sep=1.5pt, #5] at (#1-#3@b) {#4};
+  \fi
+  \ifx\hwf@side\hwf@s
+    \coordinate (#1-#3@b) at ($(#1.south west)!\hwf@frac!(#1.south east)$);
+    \coordinate (#1-#3) at ($(#1-#3@b)+(0,-\hwf@stub)$);
+    \node[font=\hwftiny, text=hwtext, anchor=south, inner sep=1.5pt, #5] at (#1-#3@b) {#4};
+  \fi
+  \draw[draw=hwpin, line width=\hwf@wirew] (#1-#3@b) -- (#1-#3);
+}
+
+%% ------------------------------------------------------------------
+%% Register / flip-flop
+%%   \node[hw reg] (r) {};                      D, clk, Q
+%%   \node[hw reg={en,rst}] (r) {};             + EN on top, rst at bottom (textbook)
+%%   \node[hw reg={en=left,rst=left}] (r) {};   all inputs on the left (Vivado RTL_REG)
+%%   keys: en[=top|left]  rst[=bottom|left]  set[=top|left]
+%% Coordinates: (r-d) (r-clk) (r-q) and, if requested, (r-en) (r-rst) (r-set)
+%% Left-side pins are ordered top to bottom: D, set, EN, clk, rst.
+%% The box grows automatically so left pins stay >= 0.4 cm apart.
+%% ------------------------------------------------------------------
+\pgfkeys{/hwf/reg/.cd,
+  en/.code={\gdef\hwf@reg@en{#1}},   en/.default=top,
+  rst/.code={\gdef\hwf@reg@rst{#1}}, rst/.default=bottom,
+  set/.code={\gdef\hwf@reg@set{#1}}, set/.default=top,
+}
+\newcount\hwf@cnt
+\def\hwf@left{left}\def\hwf@topk{top}\def\hwf@bottomk{bottom}
+\def\hwf@regreset{\gdef\hwf@reg@en{none}\gdef\hwf@reg@rst{none}\gdef\hwf@reg@set{none}}
+\def\hwf@regcount{%
+  \count@=2
+  \ifx\hwf@reg@en\hwf@left \advance\count@ 1 \fi
+  \ifx\hwf@reg@rst\hwf@left \advance\count@ 1 \fi
+  \ifx\hwf@reg@set\hwf@left \advance\count@ 1 \fi
+  \xdef\hwf@reg@nleft{\the\count@}}
+\tikzset{
+  hw reg/.style={/utils/exec={\hwf@regreset\pgfqkeys{/hwf/reg}{#1}\hwf@regcount},
+    draw=none, fill=none, rectangle,
+    minimum width=0.9cm, minimum height={max(1.3cm,\hwf@reg@nleft*0.42cm)}, inner sep=0pt,
+    append after command={\pgfextra{\hwf@regdecor{\tikzlastnode}}}},
+  hw reg/.default={},
+}
+% \hwf@regleftpin{node}{name}{index}{tool label}{textbook label}
+\def\hwf@regleftpin#1#2#3#4#5{%
+  \pgfmathsetmacro\hwf@frac{(#3-0.5)/\hwf@reg@nleft}%
+  \coordinate (#1-#2@b) at ($(#1.north west)!\hwf@frac!(#1.south west)$);
+  \coordinate (#1-#2) at ($(#1-#2@b)+(-\hwf@stub,0)$);
+  \draw[draw=hwpin, line width=\hwf@wirew] (#1-#2@b)--(#1-#2);
+  \node[font=\hwftiny, anchor=west, inner sep=1.5pt, text=hwtext] at (#1-#2@b)
+    {\ifhwf@tool #4\else #5\fi};}
+% \hwf@regvpin{node}{name}{top|bottom}{tool label}{textbook label}
+\def\hwf@regvpin#1#2#3#4#5{%
+  \def\hwf@where{#3}%
+  \ifx\hwf@where\hwf@topk
+    \coordinate (#1-#2@b) at ($(#1.north west)!0.5!(#1.north east)$);
+    \coordinate (#1-#2) at ($(#1-#2@b)+(0,\hwf@stub)$);
+    \node[font=\hwftiny, anchor=north, inner sep=1.5pt, text=hwtext] at (#1-#2@b)
+      {\ifhwf@tool #4\else #5\fi};
+  \else
+    \coordinate (#1-#2@b) at ($(#1.south west)!0.62!(#1.south east)$);
+    \coordinate (#1-#2) at ($(#1-#2@b)+(0,-\hwf@stub)$);
+    \node[font=\hwftiny, anchor=south, inner sep=1.5pt, text=hwtext] at (#1-#2@b)
+      {\ifhwf@tool #4\else #5\fi};
+  \fi
+  \draw[draw=hwpin, line width=\hwf@wirew] (#1-#2@b)--(#1-#2);}
+\def\hwf@regdecor#1{%
+  \draw[draw=hwline, fill=hwfill, line width=\hwf@cellw]
+    (#1.north west) rectangle (#1.south east);
+  \hwf@cnt=1
+  \hwf@regleftpin{#1}{d}{\the\hwf@cnt}{D}{}%
+  \ifx\hwf@reg@set\hwf@left \advance\hwf@cnt 1 \hwf@regleftpin{#1}{set}{\the\hwf@cnt}{S}{set}\fi
+  \ifx\hwf@reg@en\hwf@left  \advance\hwf@cnt 1 \hwf@regleftpin{#1}{en}{\the\hwf@cnt}{CE}{EN}\fi
+  \advance\hwf@cnt 1
+  \pgfmathsetmacro\hwf@frac{(\the\hwf@cnt-0.5)/\hwf@reg@nleft}%
+  \coordinate (#1-clk@b) at ($(#1.north west)!\hwf@frac!(#1.south west)$);
+  \coordinate (#1-clk) at ($(#1-clk@b)+(-\hwf@stub,0)$);
+  \draw[draw=hwpin, line width=\hwf@wirew] (#1-clk@b)--(#1-clk);
+  \draw[draw=hwline, line width=\hwf@cellw]
+    ($(#1-clk@b)+(0,0.11)$) -- ($(#1-clk@b)+(0.15,0)$) -- ($(#1-clk@b)+(0,-0.11)$);
+  \if1\hwf@showpinnames
+    \node[font=\hwftiny, anchor=west, inner sep=1.5pt, text=hwtext] at ($(#1-clk@b)+(0.13,0)$) {C};
+  \fi
+  \ifx\hwf@reg@rst\hwf@left \advance\hwf@cnt 1 \hwf@regleftpin{#1}{rst}{\the\hwf@cnt}{R}{rst}\fi
+  % output
+  \coordinate (#1-q@b) at ($(#1.north east)!0.5/\hwf@reg@nleft!(#1.south east)$);
+  \coordinate (#1-q) at ($(#1-q@b)+(\hwf@stub,0)$);
+  \draw[draw=hwpin, line width=\hwf@wirew] (#1-q@b)--(#1-q);
+  \if1\hwf@showpinnames
+    \node[font=\hwftiny, anchor=east, inner sep=1.5pt, text=hwtext] at (#1-q@b) {Q};
+  \fi
+  % top / bottom pins
+  \ifx\hwf@reg@en\hwf@topk     \hwf@regvpin{#1}{en}{top}{CE}{EN}\fi
+  \ifx\hwf@reg@set\hwf@topk    \hwf@regvpin{#1}{set}{top}{S}{set}\fi
+  \ifx\hwf@reg@rst\hwf@bottomk \hwf@regvpin{#1}{rst}{bottom}{R}{rst}\fi
+}
+
+%% ------------------------------------------------------------------
+%% Multiplexer:  \node[hw mux] (m) {};  \node[hw mux={n=4, sel=top}] (m) {};
+%% Coordinates: (m-in0)..(m-in<n-1>), (m-sel), (m-out)
+%% Input numbers drawn inside (0 at top), like textbooks and Vivado RTL_MUX.
+%% ------------------------------------------------------------------
+\pgfkeys{/hwf/mux/.cd,
+  n/.code={\gdef\hwf@mux@n{#1}},
+  sel/.code={\gdef\hwf@mux@sel{#1}},
+  nolabels/.code={\gdef\hwf@mux@lbl{0}},
+  labels/.code={\gdef\hwf@mux@lbls{#1}},
+}
+\def\hwf@muxreset{\gdef\hwf@mux@n{2}\gdef\hwf@mux@sel{bottom}\gdef\hwf@mux@lbl{1}\gdef\hwf@mux@lbls{}}
+\tikzset{
+  hw mux/.style={/utils/exec={\hwf@muxreset\pgfqkeys{/hwf/mux}{#1}},
+    shape=rectangle, draw=none, fill=none, inner sep=0pt,
+    minimum width=0.55cm, minimum height={max(1.1cm,\hwf@mux@n*0.5cm)},
+    append after command={\pgfextra{\hwf@muxdecor{\tikzlastnode}}}},
+  hw mux/.default={},
+}
+\def\hwf@muxdecor#1{%
+  \draw[draw=hwline, fill=hwfill, line width=\hwf@cellw]
+    (#1.north west) -- ($(#1.north east)+(0,-\hwf@muxd)$)
+    -- ($(#1.south east)+(0,\hwf@muxd)$) -- (#1.south west) -- cycle;
+  \pgfmathtruncatemacro\hwf@last{\hwf@mux@n-1}%
+  \def\hwf@lblsempty{}%
+  \foreach \hwfK in {0,...,\hwf@last}{%
+    \pgfmathsetmacro\hwf@frac{(\hwfK+0.5)/\hwf@mux@n}%
+    \coordinate (#1-in\hwfK @b) at ($(#1.north west)!\hwf@frac!(#1.south west)$);
+    \coordinate (#1-in\hwfK) at ($(#1-in\hwfK @b)+(-\hwf@stub,0)$);
+    \draw[draw=hwpin, line width=\hwf@wirew] (#1-in\hwfK @b)--(#1-in\hwfK);
+    \if1\hwf@mux@lbl
+      \node[font=\hwftiny, text=hwtext, anchor=west, inner sep=1.5pt] at (#1-in\hwfK @b) {\hwfK};
+    \fi
+  }%
+  \coordinate (#1-out@b) at (#1.east);
+  \coordinate (#1-out) at ($(#1.east)+(\hwf@stub,0)$);
+  \draw[draw=hwpin, line width=\hwf@wirew] (#1-out@b)--(#1-out);
+  \def\hwf@top{top}\ifx\hwf@mux@sel\hwf@top
+    \coordinate (#1-sel@b) at ($(#1.north)+(0,-0.5*\hwf@muxd)$);
+    \coordinate (#1-sel) at ($(#1-sel@b)+(0,\hwf@stub)$);
+  \else
+    \coordinate (#1-sel@b) at ($(#1.south)+(0,0.5*\hwf@muxd)$);
+    \coordinate (#1-sel) at ($(#1-sel@b)+(0,-\hwf@stub)$);
+  \fi
+  \draw[draw=hwpin, line width=\hwf@wirew] (#1-sel@b)--(#1-sel);
+}
+
+%% ------------------------------------------------------------------
+%% ALU (Patterson-Hennessy / Harris notched shape):  \node[hw alu] (a) {ALU};
+%% Coordinates: (a-a) (a-b) (a-y) (a-ctrl) (a-flag)
+%% ------------------------------------------------------------------
+\tikzset{
+  hw alu/.style={shape=rectangle, draw=none, fill=none, inner sep=0pt,
+    minimum width=1.25cm, minimum height=1.9cm, font=\hwfsmall, text=hwtext,
+    text depth=0pt, xshift=0pt,
+    append after command={\pgfextra{\hwf@aludecor{\tikzlastnode}}}},
+}
+\def\hwf@aludecor#1{%
+  \begin{pgfonlayer}{background}
+  \draw[draw=hwline, fill=hwfill, line width=\hwf@cellw]
+    (#1.north west) -- ($(#1.north east)!0.25!(#1.south east)$)
+    -- ($(#1.north east)!0.75!(#1.south east)$) -- (#1.south west)
+    -- ($(#1.north west)!0.62!(#1.south west)$)
+    -- ($($(#1.north west)!0.5!(#1.south west)$)+(0.22,0)$)
+    -- ($(#1.north west)!0.38!(#1.south west)$) -- cycle;
+  \end{pgfonlayer}
+  \coordinate (#1-a) at ($(#1.north west)!0.19!(#1.south west)$);
+  \coordinate (#1-b) at ($(#1.north west)!0.81!(#1.south west)$);
+  \coordinate (#1-y) at (#1.east);
+  \coordinate (#1-ctrl) at ($(#1.south)+(0,0.25)$);
+  \coordinate (#1-flag) at ($(#1.north)+(0,-0.25)$);
+}
+\pgfdeclarelayer{background}\pgfdeclarelayer{foreground}
+\pgfsetlayers{background,main,foreground}
+
+%% ------------------------------------------------------------------
+%% \hwfplace[<node options>]{<name>}{<pin>}{<target>}{<text>}
+%% Places a cell so that one of its pins lands exactly on <target>, which keeps
+%% the wire between them perfectly straight. <pin> is a pin suffix (-d, -in1,
+%% -a, -b, -y, -q ...) or an anchor (.west, .north ...). <target> is any TikZ
+%% coordinate expression without the outer parentheses.
+%%   \hwfplace[hw alu]{alu}{-b}{src-out -| 6,0}{ALU}  % ALU input b level with mux output, x=6
+%%   \hwfplace[hw reg]{r}{-d}{mx-out -| 3,0}{}       % register D level with mux output
+%% ------------------------------------------------------------------
+\newcommand\hwfplace[5][]{%
+  \begin{pgfinterruptboundingbox}
+  \begin{scope}[opacity=0]
+    \node[#1] (hwf@tmp) at (0,0) {#5};
+  \end{scope}
+  \end{pgfinterruptboundingbox}
+  \path let \p1=(hwf@tmp#3), \p2=(#4) in
+    node[#1] (#2) at (\x2-\x1,\y2-\y1) {#5};%
+}
+
+%% ------------------------------------------------------------------
+%% Memories / register file:  \node[hw mem] (m) {Instr.\\Memory};
+%% ------------------------------------------------------------------
+\tikzset{
+  hw mem/.style={hw cell, minimum width=1.8cm, minimum height=2.0cm},
+  hw regfile/.style={hw cell, minimum width=1.8cm, minimum height=2.2cm},
+  % pipeline register (Patterson-Hennessy IF/ID, ID/EX ...): tall thin bar
+  %   \node[hw pipereg=5cm, label=above:ID/EX] (p) {};
+  hw pipereg/.style={hw cell, minimum width=0.4cm, minimum height=#1, inner sep=0pt},
+  hw pipereg/.default=4cm,
+}
+
+%% ------------------------------------------------------------------
+%% Block / SoC diagrams
+%% ------------------------------------------------------------------
+\tikzset{
+  hw block/.style={draw=hwline, fill=hwfill, line width=\hwf@cellw, rectangle,
+    rounded corners=1.5pt, minimum width=2.2cm, minimum height=1.1cm,
+    align=center, font=\hwffont, text=hwtext, inner sep=4pt},
+  hw ip/.style={hw block, double, double distance=1.2pt},            % vendor IP / hard macro
+  hw cpu/.style={hw block, minimum width=2.4cm, minimum height=1.4cm, line width=1.2pt},
+  hw ext/.style={hw block, fill=white, dashed},                        % off-chip / external
+  % clock or power domain:  \node[hw domain=A, fit=(x)(y), label=...] {};
+  hw domain/.code={\pgfkeysalso{rectangle, draw=hwdomline, fill=hwdom#1,
+      line width=0.6pt, inner sep=7pt, rounded corners=3pt}%
+    \def\hwf@dA{A}\def\hwf@dB{B}\def\hwf@dC{C}\def\hwf@dD{D}\def\hwf@dx{#1}%
+    \ifx\hwf@dx\hwf@dA \pgfkeysalso{dash pattern=on 4pt off 2pt}\fi
+    \ifx\hwf@dx\hwf@dB \pgfkeysalso{dash pattern=on 1pt off 1.5pt}\fi
+    \ifx\hwf@dx\hwf@dC \pgfkeysalso{dash pattern=on 6pt off 2pt on 1pt off 2pt}\fi
+    \ifx\hwf@dx\hwf@dD \pgfkeysalso{dash pattern=on 8pt off 3pt}\fi},
+  hw domain label/.style={font=\hwftiny, text=hwdomline, inner sep=1pt},
+  % links
+  hw link/.style={draw=hwnet, line width=\hwf@wirew, ->},
+  hw axi/.style={draw=hwbusc, line width=1.6pt, {Latex[length=5pt]}-{Latex[length=5pt]}},
+  hw axil/.style={draw=hwbusc, line width=\hwf@wirew, {Latex[length=4pt]}-{Latex[length=4pt]}},
+  hw axis/.style={draw=hwbusc, line width=1.6pt, -{Latex[length=5pt]}},
+  hw link label/.style={font=\hwftiny, text=hwtext, fill=white, inner sep=1pt},
+  % clock-domain crossing: arrow with synchronizer mark  \draw[hw cdc] (a) -- (b);
+  hw cdc/.style={draw=hwaccent, line width=\hwf@wirew, ->,
+    postaction={decorate, decoration={markings, mark=at position 0.5 with {
+      \draw[draw=hwaccent, line width=0.7pt] (-0.06,-0.12)--(0.0,0.12) (0.06,-0.12)--(0.12,0.12);}}}},
+}
+
+%% ------------------------------------------------------------------
+%% FSMs (state diagrams, Harris & Harris conventions)
+%% ------------------------------------------------------------------
+\tikzset{
+  hw fsm/.style={hw, node distance=2.2cm, >={Stealth[length=5pt]},
+    every edge/.style={draw=hwnet, line width=\hwf@wirew}},
+  hw state/.style={circle, draw=hwline, fill=hwfill, line width=\hwf@cellw,
+    minimum size=1.05cm, inner sep=1pt, align=center, font=\hwffont, text=hwtext},
+  % Moore state, output in the lower half:  \node[hw moore] (s0) {S0 \nodepart{lower} $y{=}0$};
+  hw moore/.style={circle split, draw=hwline, fill=hwfill, line width=\hwf@cellw,
+    minimum size=1.15cm, inner sep=1.5pt, font=\hwfsmall, text=hwtext},
+  hw trans/.style={->, draw=hwnet, line width=\hwf@wirew},
+  hw cond/.style={font=\hwftiny, text=hwtext, inner sep=1.5pt},
+  % reset arrow entering a state:  \draw[hw reset] ++(-1,0) node[left]{reset} -- (s0);
+  hw reset/.style={->, draw=hwnet, line width=\hwf@wirew},
+}
+
+%% ------------------------------------------------------------------
+%% Gate level (circuitikz IEEE logic ports)
+%% ------------------------------------------------------------------
+\ctikzset{logic ports=ieee}
+\ctikzset{tripoles/pmos style/emptycircle}   % open gate bubble, never mistaken for a junction dot
+\tikzset{
+  hw gates/.style={hw, line width=\hwf@wirew,
+    circuitikz/logic ports/fill=hwfill},
+}
+
+%% ------------------------------------------------------------------
+%% Timing diagrams (tikz-timing):
+%%   \begin{tikztimingtable}[hw wave] ... \end{tikztimingtable}
+%% Textbook: black traces, white bus segments, grey-hatched X.
+%% Tool:     Questa-inspired green traces, yellow bus boxes, red X, blue Z
+%%           on white paper.
+%% ------------------------------------------------------------------
+\tikzset{
+  hw wave/.style={
+    timing/slope=0.12,
+    timing/rowdist=2.4, timing/coldist=1,
+    timing/xunit=2.0ex, timing/yunit=1.6ex,
+    font=\hwfsigfont, line width=0.65pt, timing/adjust@xy,
+    timing/h/.style={draw=hwwave}, timing/l/.style={draw=hwwave},
+    timing/c/.style={draw=hwwave, timing/lslope=0.0},
+    timing/d/.style={draw=hwwavebus},
+    timing/d/background/.style={draw=none, fill=hwwavebusfill},
+    timing/d/text/.style={timing, font=\hwftiny, text=hwtext},
+    timing/u/.style={draw=hwwaveX},
+    timing/u/background/.style={draw=none, fill=hwwaveXfill},
+    timing/x/.style={draw=hwwaveX},
+    timing/z/.style={draw=hwwaveZ},
+    timing/e/.style={draw=hwwave},
+    timing/table/grid/.style={draw=black!12, line width=0.3pt},
+  },
+  hw cursor/.style={draw=hwcursor, line width=0.7pt, dash pattern=on 3pt off 2pt},
+  hw cursor label/.style={font=\hwftiny, text=hwcursor, inner sep=1pt},
+  hw measure/.style={draw=hwcursor, line width=0.5pt, {Latex[length=3pt]}-{Latex[length=3pt]}},
+}
+%% In \extracode of a tikztimingtable:
+%%   \hwfcursor{x}{label}      vertical cursor across all rows, label on top
+%%   \hwfmeasure{x1}{x2}{row}{text}  dimension arrow between two times, drawn
+%%                                   just BELOW row <row> (use the last row)
+\newcommand\hwfcursor[2]{%
+  \draw[hw cursor] (#1,1.5) -- (#1,{-(\nrows-1)*\rowdist-0.35});
+  \node[hw cursor label, anchor=south] at (#1,1.5) {#2};}
+%%   \hwfgroup{first row}{last row}{label}   bracket + rotated channel name on the
+%%                                          right, e.g. \hwfgroup{2}{4}{AW channel}
+%%   \hwfseparator{row}                      thin line under <row>, across names and waves
+%%   \hwfhandshake{x}{row}                   dot where a valid/ready handshake completes
+\newcommand\hwfgroup[3]{%
+  \draw[draw=hwtext!60, line width=0.5pt]
+    ($(\twidth,{-(#1-1)*\rowdist+1.2})+(0.5,0)$) -- ++(0.15,0)
+    -- ($(\twidth,{-(#2-1)*\rowdist-0.2})+(0.65,0)$) -- ++(-0.15,0);
+  \node[font=\hwftiny, text=hwtext!80, rotate=90, anchor=north]
+    at ($(\twidth,{-(#1+#2-2)*\rowdist/2+0.5})+(0.75,0)$) {#3};}
+\newcommand\hwfseparator[1]{%
+  \draw[draw=black!25, line width=0.4pt]
+    (current bounding box.west |- 0,{-(#1-1)*\rowdist-0.7}) -- (\twidth,{-(#1-1)*\rowdist-0.7});}
+\newcommand\hwfhandshake[2]{%
+  \fill[hwtext] (#1,{-(#2-1)*\rowdist+1}) circle (0.22);}
+\newcommand\hwfmeasure[4]{%
+  \draw[hw cursor, dash pattern=on 1pt off 1pt] (#1,{-(#3-1)*\rowdist-0.35}) -- ++(0,-0.6)
+    (#2,{-(#3-1)*\rowdist-0.35}) -- ++(0,-0.6);
+  \draw[hw measure] (#1,{-(#3-1)*\rowdist-0.8}) -- node[hw cursor label, below]{#4}
+    (#2,{-(#3-1)*\rowdist-0.8});}
+
+\endinput

@@ -1,0 +1,39 @@
+% 8-bit loadable counter: enable, synchronous reset, terminal count (tc).
+%   q <= rst ? 0 : en ? (load ? din : q+1) : q ;   tc = (q == 8'hFF)
+% Layout grid (x): ports -2.4 | adder -0.3 | mux 1.4 | reg 3.05 (D aligned with mux out, y=0) | taps 3.9/4.4 | cmp 5.5 | out 7.0
+% All inputs enter on the left edge, all outputs leave on the right edge.
+\begin{tikzpicture}[hw]
+  % ---- cells -------------------------------------------------------------
+  \node[hw mux, minimum height=1.6cm]           (mx)  at (1.4,0)      {};
+  \node[hw reg={en=left,rst=left}, hw inst={cnt\_q\_reg},
+        hw type={\hwftoolonly{RTL\_REG}}]       (r)   at (3.05,-0.63) {};
+  \node[hw op, hw inst={plus}, hw type={\hwftoolonly{RTL\_ADD}}]
+                                                (add) at (-0.3,0.4)   {$+$};
+  \node[hw op, hw inst={eq}, hw type={\hwftoolonly{RTL\_EQ}}]
+                                                (cmp) at (5.5,-1.0)   {$=$};
+
+  % ---- datapath (8-bit buses) ----------------------------------------------
+  \draw[hw bus] (add-y) -- (mx-in0);
+  \draw[hw bus] (mx-out) -- node[hw width=8, pos=0.3]{} (r-d);   % pos 0.3: clear of the instance name above the register
+  \draw[hw bus] (r-q) -- (7.0,0 |- r-q) node[hw out, anchor=west] {q[7:0]};
+  % feedback q -> adder, over the top
+  \coordinate (fb) at (3.9,0 |- r-q);
+  \draw[hw bus] (fb) -- (3.9,1.5) -| (-1.4,0 |- add-a) -- (add-a);
+  \node[hw dot] at (fb) {};
+  \draw[hw bus] (add-b) -- ++(-0.45,0) node[left, hw signal] {$8'\mathrm{d}1$};
+  % compare tap
+  \coordinate (ct) at (4.4,0 |- r-q);
+  \draw[hw bus] (ct) |- (cmp-a);
+  \node[hw dot] at (ct) {};
+  \draw[hw bus] (cmp-b) -- ++(-0.45,0) node[left, hw signal] {$8'\mathrm{hFF}$};
+  \draw[hw wire] (cmp-y) -- (7.0,0 |- cmp-y) node[hw out, anchor=west] {tc};
+  % load data
+  \draw[hw bus] (mx-in1) -- (-2.4,0 |- mx-in1) node[hw in, anchor=east] {din[7:0]};
+
+  % ---- control (single bit), stacked on the left edge ----------------------
+  % ports 0.5 cm apart: tool-mode port arrows are 0.42 cm tall
+  \draw[hw wire] (mx-sel) |- (-2.4,-1.3) node[hw in, anchor=east] {load};
+  \draw[hw wire] (r-en)  -- ++(-0.55,0) |- (-2.4,-1.8) node[hw in, anchor=east] {en};
+  \draw[hw clk]  (r-clk) -- ++(-0.40,0) |- (-2.4,-2.3) node[hw in, anchor=east] {clk};
+  \draw[hw wire] (r-rst) -- ++(-0.25,0) |- (-2.4,-2.8) node[hw in, anchor=east] {rst};
+\end{tikzpicture}

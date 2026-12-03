@@ -1,0 +1,33 @@
+% Zynq-style SoC: PS + AXI interconnect, DMA, Ethernet MAC in its own clock domain.
+% Grid: columns 3.2 cm apart, rows 1.8 cm apart. Domains drawn on the background
+% layer with fit=; data links thick (AXI / AXI-Stream), control links thin (AXI-Lite).
+\begin{tikzpicture}[hw, node distance=0.9cm and 1.1cm]
+  % ---- blocks ---------------------------------------------------------------
+  \node[hw cpu]                          (cpu) at (0,0)     {ARM Cortex-A9\\(PS)};
+  \node[hw block]                        (ic)  at (3.4,0)   {AXI\\Interconnect};
+  \node[hw ip]                           (dma) at (3.4,-2.0) {AXI DMA};
+  \node[hw block]                        (fifo) at (6.6,-2.0) {Async\\FIFO};
+  \node[hw block, minimum width=2.4cm]   (mac) at (9.6,-2.0) {Ethernet MAC\\(10G)};
+  \node[hw block]                        (regs) at (9.6,0)   {MAC config\\registers};
+  \node[hw ext]                          (ddr) at (0,-2.0)  {DDR3\\(off-chip)};
+  \node[hw ext]                          (phy) at (9.6,-3.9) {SFP+ / PHY};
+
+  % ---- links ----------------------------------------------------------------
+  \draw[hw axi]  (cpu) -- node[hw link label, above]{AXI-GP} (ic);
+  \draw[hw axi]  (cpu) -- node[hw link label, left]{DDR ctrl} (ddr);
+  \draw[hw axil] (ic.east) -- node[hw link label, above]{AXI-Lite} (regs);
+  \draw[hw axil] (ic) -- node[hw link label, right]{AXI-Lite} (dma);
+  \draw[hw axi]  (dma.west) -- node[hw link label, below]{AXI-HP} (ddr.east);
+  \draw[hw axis] (dma) -- node[hw link label, above]{AXIS} (fifo);
+  \draw[hw cdc]  (fifo) -- node[hw link label, above, yshift=2pt]{AXIS} (mac);
+  \draw[hw link] (regs) -- (mac);
+  \draw[hw axi]  (mac) -- node[hw link label, right]{XGMII} (phy);
+
+  % ---- clock domains (background) -------------------------------------------
+  \begin{scope}[on background layer]
+    \node[hw domain=A, fit=(cpu)(ic)(dma)(ddr)(fifo.west),
+          label={[hw domain label, anchor=south west]north west:ps\_clk / axi\_clk 200\,MHz}] {};
+    \node[hw domain=B, fit=(mac)(regs)(fifo.east),
+          label={[hw domain label, anchor=south east]north east:tx\_clk 156.25\,MHz}] {};
+  \end{scope}
+\end{tikzpicture}

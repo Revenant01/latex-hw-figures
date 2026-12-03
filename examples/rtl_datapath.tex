@@ -1,0 +1,36 @@
+% Execute stage slice, Patterson-Hennessy style: register file -> ID/EX pipeline
+% register -> ALUSrc mux -> ALU -> EX/MEM. Named pins via \hwfpins; cells that
+% must line up with a pin are placed with \hwfplace so every wire is straight.
+% Grid (x): regfile 0 | ID/EX 3.0 | fork 3.6 | mux 4.4 | ALU 6.0 | EX/MEM 7.8
+\begin{tikzpicture}[hw]
+  \node[hw regfile, minimum width=2.6cm, minimum height=2.4cm,
+        label={[font=\hwfsmall]below:Registers}] (rf) at (0,0) {};
+  \hwfpins{rf}{west}{rs1/Read reg 1, rs2/Read reg 2, rd/Write reg, wd/Write data}
+  \hwfpins{rf}{east}{d1/Read data 1, d2/Read data 2}
+  \hwfpins{rf}{north}{we/}   % empty label: the control line carries the name
+
+  \node[hw pipereg=3.8cm, label={[font=\hwfsmall]above:ID/EX}]  (idex)  at (3.0,-0.3) {};
+  \node[hw pipereg=3.8cm, label={[font=\hwfsmall]above:EX/MEM}] (exmem) at (7.8,-0.3) {};
+  % ALU input a level with Read data 1; mux output level with ALU input b
+  \hwfplace[hw alu]{alu}{-a}{rf-d1 -| 6.0,0}{ALU}
+  \hwfplace[hw mux={sel=top}]{src}{-out}{alu-b -| 4.7,0}{}
+
+  % operands
+  \draw[hw bus] (rf-d1) -- (idex.west |- rf-d1);
+  \draw[hw bus] (rf-d2) -- (idex.west |- rf-d2);
+  \draw[hw bus] (idex.east |- rf-d1) -- (alu-a);
+  \coordinate (fork) at (3.6,0 |- rf-d2);
+  \draw[hw bus] (idex.east |- rf-d2) -- (fork) |- (src-in0);
+  \node[hw dot] at (fork) {};
+  \draw[hw bus] (fork) |- ($(exmem.west)+(0,-1.4)$) node[pos=0.62, above, hw net label]{write data};
+  % sign-extended immediate
+  \draw[hw bus] (idex.east |- src-in1) -- node[hw width=32, pos=0.2]{} (src-in1);
+  \draw[hw bus] (src-out) -- (alu-b);
+  \draw[hw bus] (alu-y) -- (exmem.west |- alu-y);
+  % control (dashed, Patterson-Hennessy style)
+  \draw[hw ctrl] (src-sel) -- ++(0,0.3) node[right, hw signal]{ALUSrc};
+  \draw[hw ctrl] (alu-ctrl) -- ++(0,-0.6) node[below, hw signal]{ALUop};
+  \draw[hw ctrl] (rf-we) -- ++(0,0.4) node[above, hw signal]{RegWrite};
+  % inputs
+  \foreach \p in {rs1,rs2,rd,wd} \draw[hw bus] (rf-\p) -- ++(-0.5,0);
+\end{tikzpicture}
